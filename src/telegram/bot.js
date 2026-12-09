@@ -11,6 +11,7 @@ import { ejecutarSincronizacion } from '../automatizacion/diaria.js';
 import { norm } from '../conciliador/parser.js';
 import { bancoPorCodigo } from '../bancos/catalogo.js';
 import { verificarPago, leerComandoPago } from '../cobranza/verificador.js';
+import { crearOrden, aprobarOrden, rechazarOrden, entregarCOE, leerComandoPagar, listarOrdenes, textoOrden } from '../pagos/ordenes.js';
 
 let estado = { activo: false, usuario: null, error: null, desde: null };
 let ciclo = 0; // cambia en cada reinicio para cortar el bucle anterior
@@ -126,7 +127,38 @@ async function manejar(tg, u) {
   }
   const admin = autorizado(settings, chatId);
   const cobranza = esCobranza(settings, chatId);
-  if (!admin && !cobranza) return; // silencio para chats no autorizados
+  const ordenante = (settings.pagos?.ordenantes || []).map(String).includes(String(chatId));
+  if (!admin && !cobranza && !ordenante) return; // silencio para chats no autorizados
+
+  const quien = msg.from?.username ? `@${msg.from.username}` : msg.from?.first_name || 'telegram';
+  if (/^\/pagar\b/i.test(texto) && (admin || ordenante)) {
+    try {
+      const o = await crearOrden(leerComandoPagar(texto), { solicitante: quien, chatOrigen: chatId });
+      if (!admin) return tg.sendMessage(chatId, `📨 Orden #${o.numero} enviada a administración para aprobación.`);
+      return null; // administración ya recibió la orden con los botones
+    } catch (err) {
+      return tg.sendMessage(chatId, `❌ ${escapeHtml(err.message)}`);
+    }
+  }
+  if (/^\/coe\b/i.test(texto) && admin) {
+    await tg.deleteMessage(chatId, msg.message_id).catch(() => {}); // no dejar la clave en el chat
+    try {
+      entregarCOE(texto.replace(/^\/coe/i, ''));
+      return tg.sendMessage(chatId, '🔐 Clave recibida (mensaje borrado). Procesando el pago…');
+    } catch (err) {
+      return tg.sendMessage(chatId, `❌ ${escapeHtml(err.message)}`);
+    }
+  }
+  if (/^\/pagos\b/i.test(texto) && (admin || ordenante)) {
+    const abiertas = listarOrdenes().filter((o) => !['PAGADA', 'RECHAZADA'].includes(o.estado)).slice(-10);
+    return tg.sendMessage(chatId, abiertas.length ? abiertas.map(textoOrden).join('\n\n') : 'No hay órdenes de pago abiertas.');
+  }
+  if (ordenante && !admin && !cobranza) {
+    if (texto.startsWith('/')) {
+      return tg.sendMessage(chatId, 'Para pedir un pago:\n<code>/pagar CÉDULA CUENTA MONTO CONCEPTO</code>\nEj: <code>/pagar V12345678 01340000000000000000 1500,00 Pago factura 123</code>\n/pagos — ver órdenes abiertas');
+    }
+    return null;
+  }
 
   if (/^\/(pago|verificar)\b/i.test(texto)) return comandoPago(tg, chatId, texto, msg.from);
   if (!admin) {
@@ -176,6 +208,8 @@ async function manejar(tg, u) {
         'Si hay varias cuentas, escribe el alias en el mensaje del archivo (ej. <i>BANESCO</i>).',
         '',
         AYUDA_CONSULTAS,
+        '💸 /pagar CÉDULA CUENTA MONTO CONCEPTO — pedir un pago (Banesco)',
+        '📋 /pagos — órdenes abiertas · 🔐 /coe CLAVE — clave de operaciones especiales',
         '',
         '/cuentas — cuentas configuradas',
         '/id — ID de este chat',
@@ -247,6 +281,22 @@ async function manejarBoton(tg, settings, q) {
     if (!p) return tg.answerCallback(q.id, 'El archivo expiró, mándalo de nuevo.');
     await tg.answerCallback(q.id, 'Procesando…');
     return procesar(tg, chatId, () => analizar(p.buffer, p.archivo, b), q.from);
+  }
+
+  if (tipo === 'pago') {
+    const quien = q.from?.username ? `@${q.from.username}` : q.from?.first_name || 'admin';
+    try {
+      if (a === 'ok') {
+        await tg.answerCallback(q.id, 'Aprobada');
+        await aprobarOrden(b, quien);
+      } else {
+        await tg.answerCallback(q.id, 'Rechazada');
+        await rechazarOrden(b, quien);
+      }
+    } catch (err) {
+      return tg.sendMessage(chatId, `❌ ${escapeHtml(err.message)}`);
+    }
+    return null;
   }
 
   if (tipo === 'odoo') {

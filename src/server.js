@@ -8,6 +8,11 @@ import { TelegramClient } from './lib/telegram.js';
 import { BANCOS, MODOS, nuevaCuenta } from './bancos/catalogo.js';
 import { DATOS_MANUAL_QA } from './bancos/banesco.js';
 import { DATOS_MANUAL_CALIDAD } from './bancos/bdv.js';
+import fs from 'node:fs';
+import {
+  listarOrdenes, obtenerOrden, crearOrden, aprobarOrden, rechazarOrden, reintentarOrden, marcarPagadaManual,
+  entregarCOE, estadoWorker, abrirSesionBanesco, iniciarProcesadorPagos,
+} from './pagos/ordenes.js';
 import { probarCuenta, capacidades, consultarSaldo } from './bancos/conectores.js';
 import { ejecutarSincronizacion, iniciarProgramador, estadoAutomatizacion } from './automatizacion/diaria.js';
 import { verificarPago, cuentasVerificables, historialVerificaciones } from './cobranza/verificador.js';
@@ -143,6 +148,22 @@ app.post('/api/automatizacion/ejecutar', ruta(async (req, res) => {
   res.json(await ejecutarSincronizacion({ disparo: 'panel', cuentaId: req.body?.cuentaId || null }));
 }));
 
+// ---------------- Pagos (worker Banesco Web) ----------------
+
+app.get('/api/pagos', ruta((req, res) => res.json({ ordenes: listarOrdenes().slice(-200).reverse(), worker: estadoWorker(), activo: Boolean(loadSettings().pagos?.activo) })));
+app.post('/api/pagos', ruta(async (req, res) => res.json(await crearOrden(req.body || {}, { solicitante: 'panel' }))));
+app.post('/api/pagos/coe', ruta((req, res) => res.json({ ok: entregarCOE(req.body?.clave) })));
+app.post('/api/pagos/sesion', ruta(async (req, res) => res.json({ ok: await abrirSesionBanesco() })));
+app.post('/api/pagos/:id/aprobar', ruta(async (req, res) => res.json(await aprobarOrden(req.params.id, 'panel'))));
+app.post('/api/pagos/:id/rechazar', ruta(async (req, res) => res.json(await rechazarOrden(req.params.id, 'panel', req.body?.motivo || ''))));
+app.post('/api/pagos/:id/reintentar', ruta((req, res) => res.json(reintentarOrden(req.params.id, 'panel'))));
+app.post('/api/pagos/:id/pagada', ruta((req, res) => res.json(marcarPagadaManual(req.params.id, 'panel'))));
+app.get('/api/pagos/:id/comprobante', ruta((req, res) => {
+  const o = obtenerOrden(req.params.id);
+  if (!o.comprobante || !fs.existsSync(o.comprobante)) throw new Error('Esta orden no tiene comprobante guardado.');
+  res.sendFile(o.comprobante);
+}));
+
 // ---------------- Cobranza: verificación de pagos ----------------
 
 app.get('/api/cobranza/cuentas', ruta((req, res) => {
@@ -241,6 +262,7 @@ app.get('/api/historial', ruta((req, res) => res.json(loadHistory().filter((h) =
 })();
 
 iniciarProgramador();
+iniciarProcesadorPagos();
 
 app.listen(PORT, HOST, async () => {
   console.log(`\n  🧾 Conciliador Náutica listo en http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}\n`);

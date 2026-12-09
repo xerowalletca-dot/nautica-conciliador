@@ -50,6 +50,25 @@ Configuración en **Ajustes → Bancos → Banesco** (modo **API del banco**): C
 
 > Las descripciones que trae la API (`concept` + RIF/cédula de la contraparte) pueden diferir del texto del estado de cuenta descargado: revisar las reglas de conciliación automática de Odoo con los primeros extractos.
 
+## Pagos automáticos por BanescOnline (worker)
+
+Copiado del worker de pagos del bot P2P (`worker_web_banesco.js`) y adaptado: sin Supabase ni Binance, con **aprobación de administración** y comprobante a Telegram.
+
+1. Se pide el pago: menú **Pagos** o en Telegram `/pagar CÉDULA CUENTA MONTO CONCEPTO` (administración o los chats de *ordenantes*, p. ej. Mauricio).
+2. La cédula/RIF se **busca en Odoo** (no por nombre: hay homónimos) y administración recibe la orden con botones **✅ Aprobar / ❌ Rechazar**.
+3. Aprobada, el worker abre Chrome, entra a BanescOnline (sesión persistente en `data/sesion_banesco`), llena *Terceros en Banesco* y pide la **Clave de Operaciones Especiales** (`/coe 12345678` en Telegram, el mensaje se borra; o en el panel).
+4. El comprobante (captura) llega a administración y a quien pidió el pago.
+5. Si algo falla la orden queda en **REVISIÓN** y **no se reintenta sola**: verificar en BanescOnline antes de *Reintentar* o marcar *Ya se pagó*.
+
+Configuración en **Ajustes → Pagos**: usuario y clave de BanescOnline **de la empresa**, cuenta a debitar, límite por orden, chats ordenantes y el interruptor *Pago automático*.
+Por ahora solo a cuentas **Banesco (0134)**; pagos a otros bancos necesitan el flujo interbancario.
+
+Prueba de punta a punta contra una réplica local de BanescOnline:
+
+```
+CHROME_PATH="C:\Program Files\Google\Chrome\Application\chrome.exe" npm run test:e2e
+```
+
 ## Consultas por Telegram
 
 ```

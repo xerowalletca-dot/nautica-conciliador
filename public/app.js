@@ -41,7 +41,7 @@ async function conCarga(btn, fn) {
 const bancoNombre = (codigo) => state.catalogo?.bancos.find((b) => b.codigo === codigo)?.nombre || codigo;
 
 // ================= Router =================
-const vistas = { panel: cargarPanel, conciliar: cargarConciliar, verificar: cargarVerificar, historial: cargarHistorial, ajustes: cargarAjustes };
+const vistas = { panel: cargarPanel, conciliar: cargarConciliar, verificar: cargarVerificar, pagos: cargarPagos, historial: cargarHistorial, ajustes: cargarAjustes };
 function router() {
   const vista = (location.hash || '#panel').slice(1);
   const v = vistas[vista] ? vista : 'panel';
@@ -379,6 +379,77 @@ function initVerificar() {
   });
 }
 
+// ================= Pagos =================
+const ESTADO_PAGO = {
+  POR_APROBAR: 'warn', APROBADA: 'info', PROCESANDO: 'info', PAGADA: 'ok', RECHAZADA: 'bad', REVISION: 'bad',
+};
+let timerPagos = null;
+
+async function cargarPagos() {
+  const r = await api('/api/pagos');
+  const w = r.worker;
+  $('#p-estado').innerHTML = `<span class="tag ${r.activo ? 'ok' : 'warn'}">${r.activo ? 'PAGO AUTOMÁTICO ENCENDIDO' : 'PAGO AUTOMÁTICO APAGADO'}</span> ${w.procesando ? '<span class="tag info">PAGANDO…</span>' : ''}`;
+  $('#p-coe').hidden = !w.coe?.esperando;
+  $('#p-lista').innerHTML = r.ordenes.length
+    ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>Estado</th><th>Beneficiario</th><th>Cuenta</th><th style="text-align:right">Monto</th><th>Concepto</th><th>Solicitó</th><th></th></tr></thead><tbody>${r.ordenes
+        .map((o) => {
+          const odoo = o.beneficiario?.consultado ? (o.beneficiario.nombres.length ? `<div class="muted small">${esc(o.beneficiario.nombres[0])}</div>` : '<div class="small negv">No está en Odoo</div>') : '';
+          const acciones = [
+            o.estado === 'POR_APROBAR' ? `<button class="btn sm primary" data-pa="aprobar" data-id="${o.id}">Aprobar</button>` : '',
+            ['POR_APROBAR', 'APROBADA', 'REVISION'].includes(o.estado) ? `<button class="btn sm danger" data-pa="rechazar" data-id="${o.id}">Rechazar</button>` : '',
+            o.estado === 'REVISION' ? `<button class="btn sm" data-pa="reintentar" data-id="${o.id}">Reintentar</button><button class="btn sm" data-pa="pagada" data-id="${o.id}">Ya se pagó</button>` : '',
+            o.comprobante ? `<a class="btn sm" target="_blank" href="/api/pagos/${o.id}/comprobante">🧾</a>` : '',
+          ].join(' ');
+          return `<tr><td>${o.numero}</td><td><span class="tag ${ESTADO_PAGO[o.estado] || ''}">${esc(o.estado)}</span>${o.error ? `<div class="small negv" style="white-space:normal;max-width:220px">${esc(o.error)}</div>` : ''}</td>
+            <td><code>${esc(o.cedula)}</code>${odoo}</td><td><code>${esc(o.cuenta)}</code></td><td class="num">${bs(o.monto)}</td>
+            <td class="wrap">${esc(o.concepto)}</td><td>${esc(o.solicitante)}<div class="muted small">${new Date(o.creada).toLocaleString('es-VE')}</div></td><td>${acciones}</td></tr>`;
+        })
+        .join('')}</tbody></table></div>`
+    : '<div class="empty">No hay órdenes de pago todavía.</div>';
+  $$('[data-pa]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const accion = b.dataset.pa;
+      if (accion === 'aprobar' && !confirm('¿Aprobar este pago? Se debitará de la cuenta Banesco de la empresa.')) return;
+      if (accion === 'reintentar' && !confirm('¿Confirmaste en BanescOnline que este pago NO salió? Reintentar puede pagar dos veces.')) return;
+      if (accion === 'pagada' && !confirm('¿Marcar como pagada (verificado en BanescOnline)?')) return;
+      conCarga(b, async () => {
+        await api(`/api/pagos/${b.dataset.id}/${accion}`, json('POST'));
+        await cargarPagos();
+      });
+    }),
+  );
+  clearTimeout(timerPagos);
+  if (location.hash === '#pagos') timerPagos = setTimeout(() => cargarPagos().catch(() => {}), 4000);
+}
+
+function initPagos() {
+  $('#form-pago').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const datos = Object.fromEntries(new FormData(form).entries());
+    conCarga(form.querySelector('button[type=submit]'), async () => {
+      const o = await api('/api/pagos', json('POST', datos));
+      toast(`📨 Orden #${o.numero} creada. Espera aprobación.`);
+      form.reset();
+      await cargarPagos();
+    });
+  });
+  $('#btn-p-coe').addEventListener('click', (e) =>
+    conCarga(e.currentTarget, async () => {
+      await api('/api/pagos/coe', json('POST', { clave: $('#p-coe-clave').value }));
+      $('#p-coe-clave').value = '';
+      toast('🔐 Clave enviada. Procesando el pago…');
+      await cargarPagos();
+    }),
+  );
+  $('#btn-p-sesion').addEventListener('click', (e) =>
+    conCarga(e.currentTarget, async () => {
+      const r = await api('/api/pagos/sesion', json('POST'));
+      toast(r.ok ? '✅ Sesión de BanescOnline abierta.' : '⚠️ No se detectó el panel de BanescOnline. Revisa la ventana de Chrome.', r.ok ? 'ok' : 'warn', 8000);
+    }),
+  );
+}
+
 // ================= Historial =================
 async function cargarHistorial() {
   const h = await api('/api/historial');
@@ -413,6 +484,17 @@ async function cargarAjustes() {
   $('#r-modo').value = s.reglas.modoEtiqueta;
   $('#r-tz').value = s.empresa.zonaHoraria;
   $('#r-hoy').checked = s.reglas.excluirHoy !== false;
+  const pg = s.pagos || {};
+  $('#pg-activo').checked = Boolean(pg.activo);
+  $('#pg-usuario').value = pg.usuario || '';
+  $('#pg-password').value = '';
+  $('#pg-password').placeholder = pg.passwordGuardado ? 'Guardada — deja vacío para mantenerla' : '';
+  $('#pg-password-hint').textContent = pg.passwordGuardado ? '🔒 Clave guardada' : '';
+  $('#pg-origen').value = pg.cuentaOrigen || '';
+  $('#pg-limite').value = pg.limitePorOrden || 0;
+  $('#pg-ordenantes').value = (pg.ordenantes || []).join(', ');
+  $('#pg-chrome').value = pg.chromePath || '';
+  $('#pg-headless').checked = Boolean(pg.headless);
   const au = s.automatizacion || {};
   $('#a-activa').checked = Boolean(au.activa);
   $('#a-hora').value = au.hora || '07:00';
@@ -564,6 +646,17 @@ function recogerAjustes() {
   s.reglas.modoEtiqueta = $('#r-modo').value;
   s.reglas.excluirHoy = $('#r-hoy').checked;
   s.empresa.zonaHoraria = $('#r-tz').value.trim() || 'America/Caracas';
+  s.pagos = {
+    ...(s.pagos || {}),
+    activo: $('#pg-activo').checked,
+    usuario: $('#pg-usuario').value.trim(),
+    password: $('#pg-password').value,
+    cuentaOrigen: $('#pg-origen').value.trim(),
+    limitePorOrden: Number($('#pg-limite').value) || 0,
+    ordenantes: $('#pg-ordenantes').value.split(',').map((x) => x.trim()).filter(Boolean),
+    chromePath: $('#pg-chrome').value.trim(),
+    headless: $('#pg-headless').checked,
+  };
   s.automatizacion = { activa: $('#a-activa').checked, hora: $('#a-hora').value || '07:00', enviarTelegram: $('#a-telegram').checked, subirOdoo: $('#a-odoo').checked };
   return s;
 }
@@ -643,6 +736,7 @@ function initAjustes() {
   initDrop();
   initAjustes();
   initVerificar();
+  initPagos();
   $('#sel-cuenta').addEventListener('change', actualizarCajaBanco);
   $('#btn-traer').addEventListener('click', (e) => traerDelBanco(e.currentTarget));
   $('#btn-saldos').addEventListener('click', (e) => consultarSaldos(e.currentTarget));

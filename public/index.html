@@ -20,6 +20,7 @@
       <a href="#panel" data-view="panel"><span>◉</span> Panel</a>
       <a href="#conciliar" data-view="conciliar"><span>⇅</span> Conciliar extracto</a>
       <a href="#verificar" data-view="verificar"><span>✓</span> Verificar pago</a>
+      <a href="#pagos" data-view="pagos"><span>💸</span> Pagos</a>
       <a href="#historial" data-view="historial"><span>☰</span> Historial</a>
       <a href="#ajustes" data-view="ajustes"><span>⚙</span> Ajustes</a>
     </nav>
@@ -133,6 +134,43 @@
       </div>
     </section>
 
+    <!-- ================= PAGOS ================= -->
+    <section class="view" id="view-pagos">
+      <header class="view-head">
+        <div>
+          <h1>Órdenes de pago</h1>
+          <p class="muted">Se piden (panel o <code>/pagar</code> en Telegram) → administración aprueba → el worker paga en BanescOnline → el comprobante llega a Telegram.</p>
+        </div>
+        <div class="row gap wrap"><span id="p-estado"></span><button class="btn" id="btn-p-sesion">🔑 Abrir sesión Banesco</button></div>
+      </header>
+      <div id="p-coe" class="alert warn" hidden>
+        <b>🔐 Un pago espera la Clave de Operaciones Especiales</b>
+        <div class="row gap wrap" style="margin-top:8px"><input id="p-coe-clave" type="password" inputmode="numeric" placeholder="Clave de Operaciones Especiales" style="max-width:260px" /><button class="btn primary" id="btn-p-coe">Enviar clave</button></div>
+      </div>
+      <div class="grid two">
+        <div class="card">
+          <h3>Nueva orden</h3>
+          <form id="form-pago" class="grid form" autocomplete="off">
+            <label class="field"><span>Cédula / RIF del beneficiario</span><input name="cedula" placeholder="V12345678" required /></label>
+            <label class="field"><span>Monto (Bs)</span><input name="monto" placeholder="1.500,00" required /></label>
+            <label class="field span2"><span>Cuenta Banesco (20 dígitos)</span><input name="cuenta" placeholder="0134…" required /></label>
+            <label class="field span2"><span>Concepto (para qué es)</span><input name="concepto" placeholder="Pago factura 123" required /></label>
+            <div class="span2"><button class="btn primary" type="submit">Enviar a aprobación</button></div>
+          </form>
+        </div>
+        <div class="card">
+          <h3>Cómo funciona</h3>
+          <ul class="rules">
+            <li>La <b>cédula/RIF se busca en Odoo</b>: si no existe, la orden lo advierte (evita pagar a un homónimo).</li>
+            <li>Nada se paga sin <b>aprobación</b> de administración.</li>
+            <li>La <b>Clave de Operaciones Especiales</b> se pide en el momento (Telegram <code>/coe</code> o aquí) y el mensaje se borra.</li>
+            <li>Si algo falla la orden queda en <b>REVISIÓN</b>: no se reintenta sola. Verifica en BanescOnline antes de reintentar.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="card"><div id="p-lista"></div></div>
+    </section>
+
     <!-- ================= HISTORIAL ================= -->
     <section class="view" id="view-historial">
       <header class="view-head">
@@ -158,6 +196,7 @@
         <button data-tab="odoo" class="active">Odoo</button>
         <button data-tab="bancos">Bancos</button>
         <button data-tab="telegram">Telegram</button>
+        <button data-tab="pagos">Pagos</button>
         <button data-tab="reglas">Reglas</button>
       </div>
 
@@ -223,6 +262,24 @@
             <label class="switch field"><input type="checkbox" id="tg-enabled" /><span class="slider"></span><span>Bot encendido</span></label>
           </div>
           <div id="tg-result"></div>
+        </div>
+      </div>
+
+      <!-- Pagos -->
+      <div class="tab-pane" data-pane="pagos">
+        <div class="card">
+          <h3>Pagos automáticos por BanescOnline</h3>
+          <p class="muted small" style="margin:-6px 0 14px">Usuario y clave de BanescOnline <b>de la empresa</b>. Se guardan cifrados. La sesión del navegador queda en <code>data/sesion_banesco</code> (no se sube a git).</p>
+          <div class="grid form">
+            <label class="switch field"><input type="checkbox" id="pg-activo" /><span class="slider"></span><span>Pago automático encendido</span></label>
+            <label class="field"><span>Usuario BanescOnline</span><input id="pg-usuario" autocomplete="off" /></label>
+            <label class="field"><span>Clave BanescOnline</span><input id="pg-password" type="password" autocomplete="new-password" /><small class="hint" id="pg-password-hint"></small></label>
+            <label class="field"><span>Cuenta a debitar (últimos 4 dígitos, opcional)</span><input id="pg-origen" placeholder="5394" /></label>
+            <label class="field"><span>Límite por orden (Bs, 0 = sin límite)</span><input id="pg-limite" type="number" min="0" step="0.01" /></label>
+            <label class="field span2"><span>Chats que pueden pedir pagos (IDs, separados por coma)</span><input id="pg-ordenantes" placeholder="ID del chat de Mauricio" /></label>
+            <label class="field span2"><span>Ruta de Google Chrome (vacío = automática)</span><input id="pg-chrome" placeholder="C:\Program Files\Google\Chrome\Application\chrome.exe" /></label>
+            <label class="switch field"><input type="checkbox" id="pg-headless" /><span class="slider"></span><span>Navegador oculto (por defecto visible)</span></label>
+          </div>
         </div>
       </div>
 

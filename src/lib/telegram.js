@@ -40,6 +40,21 @@ export class TelegramClient {
     return this.api('sendDocument', form, { timeoutMs: 60000 });
   }
 
+  sendPhoto(chatId, buffer, filename, caption = '') {
+    const form = new FormData();
+    form.append('chat_id', String(chatId));
+    if (caption) {
+      form.append('caption', caption.slice(0, 1000));
+      form.append('parse_mode', 'HTML');
+    }
+    form.append('photo', new Blob([buffer]), filename);
+    return this.api('sendPhoto', form, { timeoutMs: 60000 });
+  }
+
+  deleteMessage(chatId, messageId) {
+    return this.api('deleteMessage', { chat_id: chatId, message_id: messageId });
+  }
+
   getUpdates(offset, timeout = 25) {
     return this.api('getUpdates', { offset, timeout, allowed_updates: ['message', 'callback_query'] }, { timeoutMs: (timeout + 10) * 1000 });
   }

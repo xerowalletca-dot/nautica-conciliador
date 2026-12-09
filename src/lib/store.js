@@ -63,6 +63,17 @@ export function defaultSettings() {
     },
     cuentas: [],
     cuentasBaseCreadas: false,
+    pagos: {
+      activo: false, // el worker paga solo cuando está encendido
+      usuario: '', // usuario BanescOnline de la empresa
+      password: '', // clave BanescOnline (cifrada)
+      cuentaOrigen: '', // últimos 4 dígitos de la cuenta a debitar (opcional)
+      limitePorOrden: 0, // 0 = sin límite
+      ordenantes: [], // chats de Telegram que pueden pedir pagos (además de administración)
+      chromePath: '',
+      headless: false, // false = navegador visible, como en el bot
+      urlLogin: '',
+    },
   };
 }
 
