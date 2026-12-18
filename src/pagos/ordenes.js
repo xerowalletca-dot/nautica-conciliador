@@ -2,12 +2,14 @@
 //
 // Estados: POR_APROBAR → APROBADA → PROCESANDO → PAGADA
 //                     ↘ RECHAZADA          ↘ REVISION (falló: NO se reintenta solo, igual que en el bot)
+//                                          ↘ PAGO_INCIERTO (el débito pudo salir: NUNCA se reintenta solo)
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DATA_DIR } from '../lib/paths.js';
 import { loadSettings } from '../lib/store.js';
 import { parseAmount } from '../conciliador/parser.js';
+import { tasaBCV } from '../bancos/bcv.js';
 import { OdooClient } from '../lib/odoo.js';
 import { TelegramClient, escapeHtml } from '../lib/telegram.js';
 import { crearWorkerBanesco, separarCedula } from './banesco_web.js';
@@ -50,7 +52,7 @@ function actualizar(id, cambios, evento, por) {
 
 // ---------------- validación ----------------
 
-export function validarDatos({ cedula, cuenta, monto, concepto }, ajustes = loadSettings().pagos || {}) {
+export function validarDatos({ cedula, cuenta, monto, concepto, moneda }, ajustes = loadSettings().pagos || {}) {
   const { tipo, digitos } = separarCedula(cedula);
   if (!/^[VEJGP]$/.test(tipo) || digitos.length < 6 || digitos.length > 10) {
     throw new Error(`Cédula/RIF inválido: "${cedula}". Ej: V12345678 o J123456789.`);
@@ -67,6 +69,30 @@ export function validarDatos({ cedula, cuenta, monto, concepto }, ajustes = load
   const con = String(concepto || '').trim();
   if (!con) throw new Error('Indica el concepto del pago (para qué es).');
   return { cedula: `${tipo}${digitos}`, cuenta: c, monto: Math.round(m * 100) / 100, concepto: con.slice(0, 120) };
+}
+
+/**
+ * Si el monto viene en dólares, lo convierte a bolívares con la tasa BCV del día.
+ * Acepta moneda: 'USD' o un monto escrito como "100$" / "100 USD".
+ */
+export async function convertirSiEsDolares(datos, { ahora = new Date() } = {}) {
+  const moneda = String(datos.moneda || '').toUpperCase();
+  const texto = String(datos.monto ?? '');
+  const esUsd = moneda === 'USD' || moneda === '$' || /usd|\$/i.test(texto);
+  if (!esUsd) return { ...datos, moneda: 'VES' };
+  const limpio = texto.replace(/usd|\$/gi, '').trim();
+  const usd = typeof datos.monto === 'number' ? datos.monto : parseAmount(limpio);
+  if (!usd || usd <= 0) throw new Error(`Monto en dólares inválido: "${datos.monto}".`);
+  const { tasa, fecha, fuente } = await tasaBCV({ ahora });
+  return {
+    ...datos,
+    monto: Math.round(usd * tasa * 100) / 100,
+    moneda: 'VES',
+    montoUsd: usd,
+    tasaBCV: tasa,
+    tasaBCVFecha: fecha,
+    tasaBCVFuente: fuente,
+  };
 }
 
 /** Busca el beneficiario en Odoo por cédula/RIF (no por nombre: hay homónimos). */
@@ -133,10 +159,10 @@ async function avisar(o, texto, { botones = false, foto = null } = {}) {
 
 export async function crearOrden(datos, { solicitante = 'panel', chatOrigen = null } = {}) {
   const ajustes = loadSettings().pagos || {};
-  const v = validarDatos(datos, ajustes);
+  const convertida = await convertirSiEsDolares(datos);
+  const v = validarDatos(convertida, ajustes);
   const beneficiario = await buscarBeneficiario(v.cedula);
-  const lista = listarOrdenes();
-  // Evita la misma orden dos veces seguidas (doble envío por error)
+  const lista = listarOrdenes();  // Evita la misma orden dos veces seguidas (doble envío por error)
   const hace10min = Date.now() - 10 * 60 * 1000;
   const repetida = lista.find((x) => x.cuenta === v.cuenta && x.monto === v.monto && !['RECHAZADA'].includes(x.estado) && Date.parse(x.creada) > hace10min);
   if (repetida && !datos.forzar) {
@@ -150,6 +176,11 @@ export async function crearOrden(datos, { solicitante = 'panel', chatOrigen = nu
     beneficiario,
     solicitante,
     chatOrigen,
+    origen: chatOrigen ? 'telegram' : 'panel',
+    moneda: convertida.moneda || 'VES',
+    montoUsd: convertida.montoUsd ?? null,
+    tasaBCV: convertida.tasaBCV ?? null,
+    tasaBCVFecha: convertida.tasaBCVFecha ?? null,
     estado: 'POR_APROBAR',
     historial: [{ fecha: new Date().toISOString(), evento: 'creada', por: solicitante }],
   };
@@ -170,7 +201,7 @@ export async function aprobarOrden(id, por) {
 
 export async function rechazarOrden(id, por, motivo = '') {
   const o = obtenerOrden(id);
-  if (!['POR_APROBAR', 'APROBADA', 'REVISION'].includes(o.estado)) throw new Error(`La orden #${o.numero} está ${o.estado}; no se puede rechazar.`);
+  if (!['POR_APROBAR', 'APROBADA', 'REVISION', 'PAGO_INCIERTO'].includes(o.estado)) throw new Error(`La orden #${o.numero} está ${o.estado}; no se puede rechazar.`);
   const r = actualizar(o.id, { estado: 'RECHAZADA', motivo }, `rechazada${motivo ? `: ${motivo}` : ''}`, por);
   await avisar(r, `🚫 Orden #${r.numero} rechazada por ${escapeHtml(por)}${motivo ? `: ${escapeHtml(motivo)}` : ''}.`);
   return r;
@@ -179,7 +210,7 @@ export async function rechazarOrden(id, por, motivo = '') {
 /** Marca como pagada a mano (cuando se resolvió fuera del sistema tras una REVISION). */
 export function marcarPagadaManual(id, por) {
   const o = obtenerOrden(id);
-  if (o.estado !== 'REVISION') throw new Error('Solo se marcan a mano las órdenes en REVISION.');
+  if (!['REVISION', 'PAGO_INCIERTO'].includes(o.estado)) throw new Error('Solo se marcan a mano las órdenes en REVISION o PAGO INCIERTO.');
   return actualizar(o.id, { estado: 'PAGADA', manual: true }, 'marcada pagada manualmente', por);
 }
 
@@ -253,19 +284,32 @@ export async function abrirSesionBanesco() {
 export async function procesarCola({ fabrica } = {}) {
   const p = loadSettings().pagos || {};
   if (!p.activo || procesando) return null;
-  const o = listarOrdenes().find((x) => x.estado === 'APROBADA');
-  if (!o) return null;
+  const candidata = listarOrdenes().find((x) => x.estado === 'APROBADA');
+  if (!candidata) return null;
   procesando = true;
-  actualizar(o.id, { estado: 'PROCESANDO' }, 'pago iniciado');
+  let o = candidata;
   try {
+    // Relectura fresca: si otra vía ya la pagó, no se toca (evita el doble pago).
+    o = listarOrdenes().find((x) => x.id === candidata.id) || candidata;
+    if (o.estado !== 'APROBADA') return null;
+    if (o.referencia || o.comprobante || o.pagada) {
+      actualizar(o.id, { estado: 'PAGADA', error: null }, 'ya tenía comprobante: no se vuelve a pagar');
+      await avisar(o, `🛑 Evité un DOBLE PAGO en la orden #${o.numero}: ya tenía comprobante o referencia.`);
+      return null;
+    }
+    actualizar(o.id, { estado: 'PROCESANDO' }, 'pago iniciado');
     const w = obtenerWorker(fabrica);
     const r = await w.pagar({ id: o.id, cedula: o.cedula, cuenta: o.cuenta, monto: o.monto, concepto: o.concepto, cuentaOrigen: p.cuentaOrigen });
-    const pagada = actualizar(o.id, { estado: 'PAGADA', pagada: new Date().toISOString(), comprobante: r.rutaComprobante || null }, 'pagada');
-    await avisar(pagada, `✅ <b>Pago realizado</b> · orden #${pagada.numero}\n${textoOrden(pagada)}`, { foto: r.rutaComprobante });
+    const pagada = actualizar(o.id, { estado: 'PAGADA', pagada: new Date().toISOString(), comprobante: r.rutaComprobante || null, referencia: r.referencia || null }, 'pagada');
+    await avisar(pagada, `✅ <b>Pago realizado</b> · orden #${pagada.numero}\n${textoOrden(pagada)}${pagada.referencia ? `\nReferencia: <code>${escapeHtml(pagada.referencia)}</code>` : ''}`, { foto: r.rutaComprobante });
     return pagada;
   } catch (err) {
-    const rev = actualizar(o.id, { estado: 'REVISION', error: err.message }, `error: ${err.message}`);
-    await avisar(rev, `⚠️ <b>Orden #${rev.numero} en REVISIÓN</b>\n${escapeHtml(err.message)}\n\nRevisa en BanescOnline si el débito se hizo ANTES de volver a intentarlo.`);
+    const incierto = Boolean(err.pagoIncierto);
+    const rev = actualizar(o.id, { estado: incierto ? 'PAGO_INCIERTO' : 'REVISION', error: err.message, pagoIncierto: incierto }, `error: ${err.message}`);
+    const aviso = incierto
+      ? `🚨 <b>Orden #${rev.numero}: PAGO INCIERTO</b>\n${escapeHtml(err.message)}\n\nEl débito pudo haberse hecho. <b>NO se reintenta solo</b>: verifica en BanescOnline y luego marca "Ya se pagó" o reintenta.`
+      : `⚠️ <b>Orden #${rev.numero} en REVISIÓN</b>\n${escapeHtml(err.message)}\n\nRevisa en BanescOnline si el débito se hizo ANTES de volver a intentarlo.`;
+    await avisar(rev, aviso);
     return rev;
   } finally {
     procesando = false;
@@ -275,7 +319,7 @@ export async function procesarCola({ fabrica } = {}) {
 /** Reintento manual tras revisar en el banco que el pago NO salió. */
 export function reintentarOrden(id, por) {
   const o = obtenerOrden(id);
-  if (o.estado !== 'REVISION') throw new Error('Solo se reintentan órdenes en REVISION.');
+  if (!['REVISION', 'PAGO_INCIERTO'].includes(o.estado)) throw new Error('Solo se reintentan órdenes en REVISION o PAGO INCIERTO.');
   const a = actualizar(o.id, { estado: 'APROBADA', error: null }, 'reintento autorizado', por);
   procesarCola().catch(() => {});
   return a;
@@ -292,12 +336,14 @@ export function iniciarProcesadorPagos() {
   keepAlive.unref();
 }
 
-/** Lee "/pagar CEDULA CUENTA MONTO CONCEPTO…" */
+/** Lee "/pagar CEDULA CUENTA MONTO [USD] CONCEPTO..." */
 export function leerComandoPagar(texto) {
   const p = String(texto).trim().split(/\s+/).slice(1);
   if (p.length < 4) {
-    throw new Error('Formato: /pagar CÉDULA CUENTA MONTO CONCEPTO\nEj: /pagar V12345678 01340000000000000000 1500,00 Pago factura 123');
+    throw new Error('Formato: /pagar CÉDULA CUENTA MONTO CONCEPTO\nEj: /pagar V12345678 01340000000000000000 1500,00 Pago factura 123\nEn dólares: /pagar V12345678 01340000000000000000 100 USD Pago factura 123');
   }
-  const [cedula, cuenta, monto, ...concepto] = p;
-  return { cedula, cuenta, monto, concepto: concepto.join(' ') };
+  const [cedula, cuenta, monto, ...resto] = p;
+  const enDolares = /^(usd|\$)$/i.test(resto[0] || '') || /usd|\$/i.test(monto);
+  const concepto = (enDolares ? resto.slice(1) : resto).join(' ');
+  return { cedula, cuenta, monto, concepto, moneda: enDolares ? 'USD' : 'VES' };
 }
