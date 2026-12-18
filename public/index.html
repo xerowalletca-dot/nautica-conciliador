@@ -153,9 +153,8 @@
           <h3>Nueva orden</h3>
           <form id="form-pago" class="grid form" autocomplete="off">
             <label class="field"><span>Cédula / RIF del beneficiario</span><input name="cedula" placeholder="V12345678" required /></label>
-            <label class="field"><span>Monto (Bs o USD)</span><input name="monto" placeholder="1.500,00" required /></label>
-            <label class="field"><span>Moneda</span><select name="moneda"><option value="VES">Bolívares</option><option value="USD">Dólares (tasa BCV)</option></select></label>
-            <label class="field"><span>Cuenta Banesco (20 dígitos)</span><input name="cuenta" placeholder="0134..." required /></label>
+            <label class="field"><span>Monto (Bs)</span><input name="monto" placeholder="1.500,00" required /></label>
+            <label class="field span2"><span>Cuenta Banesco (20 dígitos)</span><input name="cuenta" placeholder="0134..." required /></label>
             <label class="field span2"><span>Concepto (para qué es)</span><input name="concepto" placeholder="Pago factura 123" required /></label>
             <div class="span2"><button class="btn primary" type="submit">Enviar a aprobación</button></div>
           </form>
@@ -167,7 +166,6 @@
             <li>Nada se paga sin <b>aprobación</b> de administración.</li>
             <li>La <b>Clave de Operaciones Especiales</b> se pide en el momento (Telegram <code>/coe</code> o aquí) y el mensaje se borra.</li>
             <li>Si algo falla la orden queda en <b>REVISIÓN</b>: no se reintenta sola. Verifica en BanescOnline antes de reintentar.</li>
-            <li>Si el débito pudo salir, queda en <b>PAGO INCIERTO</b> y nunca se reintenta sola.</li>
           </ul>
         </div>
       </div>
