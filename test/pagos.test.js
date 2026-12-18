@@ -104,6 +104,35 @@ test('comando /pagar', () => {
     cuenta: '01340001112222333344',
     monto: '1.500,00',
     concepto: 'Pago factura 123',
+    moneda: 'VES',
   });
+  assert.deepEqual(pagos.leerComandoPagar('/pagar V12345678 01340001112222333344 100 USD Pago factura 123'), {
+    cedula: 'V12345678',
+    cuenta: '01340001112222333344',
+    monto: '100',
+    concepto: 'Pago factura 123',
+    moneda: 'USD',
+  });
+  assert.equal(pagos.leerComandoPagar('/pagar V12345678 01340001112222333344 100$ Pago').moneda, 'USD');
   assert.throws(() => pagos.leerComandoPagar('/pagar V1 0134'), /Formato/);
+});
+
+test('monto en dólares: se convierte con la tasa BCV del día', async () => {
+  const ajustes = store.loadSettings();
+  ajustes.empresa.tasaBCVManual = 887.302;
+  store.saveSettings(ajustes);
+  const r = await pagos.convertirSiEsDolares({ monto: '100', moneda: 'USD', cedula: 'V12345678', cuenta: '01340001112222333344', concepto: 'x' });
+  assert.equal(r.monto, 88730.2);
+  assert.equal(r.moneda, 'VES');
+  assert.equal(r.montoUsd, 100);
+  assert.equal(r.tasaBCV, 887.302);
+  const sinUsd = await pagos.convertirSiEsDolares({ monto: '1.500,00', cedula: 'V1', cuenta: '0134', concepto: 'x' });
+  assert.equal(sinUsd.moneda, 'VES');
+  assert.equal(sinUsd.monto, '1.500,00');
+  const o = await pagos.crearOrden({ cedula: 'V55555555', cuenta: '01345555666677778888', monto: '10', moneda: 'USD', concepto: 'Dólares' });
+  assert.equal(o.monto, 8873.02);
+  assert.equal(o.montoUsd, 10);
+  assert.equal(o.tasaBCV, 887.302);
+  ajustes.empresa.tasaBCVManual = 0;
+  store.saveSettings(ajustes);
 });
