@@ -4,18 +4,19 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Conciliador Náutica</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🧾</text></svg>" />
+  <link rel="icon" href="logo-color.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;600;700;800&family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="app.css" />
 </head>
 <body>
   <aside class="sidebar">
     <div class="brand">
-      <div class="brand-mark">N</div>
-      <div>
-        <div class="brand-name">Conciliador</div>
-        <div class="brand-sub">Náutica · Farma</div>
-      </div>
+      <img class="brand-logo" src="logo-color.png" alt="Casa de Representaciones Náutica" onerror="this.style.display='none';this.nextElementSibling.style.display='grid'" />
+      <div class="brand-mark" style="display:none">N</div>
     </div>
+    <div class="brand-lema">Salud, al alcance de tu bolsillo</div>
     <nav>
       <a href="#panel" data-view="panel"><span>◉</span> Panel</a>
       <a href="#conciliar" data-view="conciliar"><span>⇅</span> Conciliar extracto</a>
@@ -24,7 +25,7 @@
       <a href="#historial" data-view="historial"><span>☰</span> Historial</a>
       <a href="#ajustes" data-view="ajustes"><span>⚙</span> Ajustes</a>
     </nav>
-    <div class="sidebar-foot" id="foot-status">…</div>
+    <div class="sidebar-foot" id="foot-status">...</div>
   </aside>
 
   <main>
@@ -152,8 +153,9 @@
           <h3>Nueva orden</h3>
           <form id="form-pago" class="grid form" autocomplete="off">
             <label class="field"><span>Cédula / RIF del beneficiario</span><input name="cedula" placeholder="V12345678" required /></label>
-            <label class="field"><span>Monto (Bs)</span><input name="monto" placeholder="1.500,00" required /></label>
-            <label class="field span2"><span>Cuenta Banesco (20 dígitos)</span><input name="cuenta" placeholder="0134…" required /></label>
+            <label class="field"><span>Monto (Bs o USD)</span><input name="monto" placeholder="1.500,00" required /></label>
+            <label class="field"><span>Moneda</span><select name="moneda"><option value="VES">Bolívares</option><option value="USD">Dólares (tasa BCV)</option></select></label>
+            <label class="field"><span>Cuenta Banesco (20 dígitos)</span><input name="cuenta" placeholder="0134..." required /></label>
             <label class="field span2"><span>Concepto (para qué es)</span><input name="concepto" placeholder="Pago factura 123" required /></label>
             <div class="span2"><button class="btn primary" type="submit">Enviar a aprobación</button></div>
           </form>
@@ -165,6 +167,7 @@
             <li>Nada se paga sin <b>aprobación</b> de administración.</li>
             <li>La <b>Clave de Operaciones Especiales</b> se pide en el momento (Telegram <code>/coe</code> o aquí) y el mensaje se borra.</li>
             <li>Si algo falla la orden queda en <b>REVISIÓN</b>: no se reintenta sola. Verifica en BanescOnline antes de reintentar.</li>
+            <li>Si el débito pudo salir, queda en <b>PAGO INCIERTO</b> y nunca se reintenta sola.</li>
           </ul>
         </div>
       </div>
@@ -257,7 +260,11 @@
               <small class="hint">Escríbele <code>/id</code> al bot desde cada chat o grupo para conocer su ID.</small>
             </label>
             <label class="field"><span>Chat de cobranza (próxima fase)</span>
-              <input id="tg-cobranza" placeholder="-100…" />
+              <input id="tg-cobranza" placeholder="-100..." />
+            </label>
+            <label class="field"><span>Chat de Shadi (resumen diario)</span>
+              <input id="tg-shadi" placeholder="123456789" />
+              <small class="hint">Recibe el resumen de entradas y salidas y los saldos.</small>
             </label>
             <label class="switch field"><input type="checkbox" id="tg-enabled" /><span class="slider"></span><span>Bot encendido</span></label>
           </div>
@@ -294,6 +301,22 @@
             <label class="switch field"><input type="checkbox" id="a-telegram" /><span class="slider"></span><span>Enviar resumen y Excel a Telegram</span></label>
             <label class="switch field"><input type="checkbox" id="a-odoo" /><span class="slider"></span><span>Subir a Odoo sin pedir confirmación</span></label>
           </div>
+        </div>
+        <div class="card">
+          <h3>Saldos y resumen diario</h3>
+          <p class="muted small" style="margin:-6px 0 14px">Avisos por Telegram a administración y a Shadi. Las horas son de Caracas.</p>
+          <div class="grid form">
+            <label class="switch field"><input type="checkbox" id="a-saldos" /><span class="slider"></span><span>Avisar los saldos</span></label>
+            <label class="field"><span>Horas de saldos (separadas por coma)</span><input id="a-saldos-horas" placeholder="08:00, 13:00" /></label>
+            <label class="switch field"><input type="checkbox" id="a-resumen" /><span class="slider"></span><span>Resumen diario de entradas y salidas</span></label>
+            <label class="field"><span>Hora del resumen</span><input type="time" id="a-resumen-hora" /></label>
+            <label class="field"><span>Tasa BCV fijada a mano (0 = consultarla)</span><input id="a-tasa" type="number" min="0" step="0.0001" placeholder="0" /></label>
+            <div class="row gap">
+              <button class="btn" id="a-probar-saldos" type="button">Enviar saldos ahora</button>
+              <button class="btn" id="a-probar-resumen" type="button">Enviar resumen ahora</button>
+            </div>
+          </div>
+          <div id="a-result"></div>
         </div>
         <div class="card">
           <h3>Reglas de conversión</h3>
