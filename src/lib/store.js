@@ -45,9 +45,9 @@ export function decrypt(payload) {
 
 export function defaultSettings() {
   return {
-    empresa: { nombre: 'Náutica / Farma', zonaHoraria: 'America/Caracas' },
+    empresa: { nombre: 'Náutica / Farma', zonaHoraria: 'America/Caracas', tasaBCVManual: 0 },
     odoo: { url: '', db: '', username: '', secret: '' },
-    telegram: { enabled: false, token: '', adminChatIds: [], cobranzaChatId: '' },
+    telegram: { enabled: false, token: '', adminChatIds: [], cobranzaChatId: '', shadiChatId: '' },
     reglas: {
       excluirHoy: true,
       etiquetaComision: 'COMISIÓN BANCARIA',
@@ -60,6 +60,10 @@ export function defaultSettings() {
       hora: '07:00', // hora de Caracas
       enviarTelegram: true, // manda resumen + Excel a administración
       subirOdoo: false, // si es true, sube a Odoo sin esperar confirmación
+      saldosActivo: false, // avisa los saldos a las horas indicadas
+      saldosHoras: ['08:00', '13:00'], // horas de Caracas
+      resumenActivo: false, // resumen diario de entradas y salidas
+      resumenHora: '18:00', // hora de Caracas
     },
     cuentas: [],
     cuentasBaseCreadas: false,
