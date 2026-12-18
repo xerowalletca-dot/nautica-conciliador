@@ -150,7 +150,7 @@ async function cargarConciliar() {
   const previo = sel.value;
   const cuentas = state.ajustes.cuentas.filter((c) => c.activa !== false);
   sel.innerHTML = cuentas.length
-    ? cuentas.map((c) => `<option value="${esc(c.id)}">${esc(c.alias)} — ${esc(bancoNombre(c.banco))}${c.numero ? ` …${esc(c.numero.slice(-4))}` : ''}</option>`).join('')
+    ? cuentas.map((c) => `<option value="${esc(c.id)}">${esc(c.alias)} — ${esc(bancoNombre(c.banco))}${c.numero ? ` ...${esc(c.numero.slice(-4))}` : ''}</option>`).join('')
     : '<option value="">Primero agrega una cuenta en Ajustes → Bancos</option>';
   if (previo && cuentas.some((c) => c.id === previo)) sel.value = previo;
   await actualizarCajaBanco();
@@ -175,7 +175,7 @@ async function actualizarCajaBanco() {
 async function traerDelBanco(btn) {
   const cuentaId = $('#sel-cuenta').value;
   await conCarga(btn, async () => {
-    $('#resultado').innerHTML = '<div class="card"><span class="spinner"></span> Consultando movimientos al banco…</div>';
+    $('#resultado').innerHTML = '<div class="card"><span class="spinner"></span> Consultando movimientos al banco...</div>';
     try {
       state.analisis = await api('/api/conciliacion/banco', json('POST', { cuentaId, desde: $('#b-desde').value, hasta: $('#b-hasta').value }));
       if (!state.analisis.dias.length) {
@@ -201,7 +201,7 @@ function initDrop() {
 async function subirArchivo(file) {
   const cuentaId = $('#sel-cuenta').value;
   if (!cuentaId) return toast('Primero configura una cuenta en Ajustes → Bancos.', 'warn');
-  $('#resultado').innerHTML = '<div class="card"><span class="spinner"></span> Leyendo el estado de cuenta…</div>';
+  $('#resultado').innerHTML = '<div class="card"><span class="spinner"></span> Leyendo el estado de cuenta...</div>';
   try {
     state.analisis = await api(`/api/conciliacion/analizar?cuentaId=${encodeURIComponent(cuentaId)}&archivo=${encodeURIComponent(file.name)}`, {
       method: 'POST',
@@ -381,14 +381,14 @@ function initVerificar() {
 
 // ================= Pagos =================
 const ESTADO_PAGO = {
-  POR_APROBAR: 'warn', APROBADA: 'info', PROCESANDO: 'info', PAGADA: 'ok', RECHAZADA: 'bad', REVISION: 'bad',
+  POR_APROBAR: 'warn', APROBADA: 'info', PROCESANDO: 'info', PAGADA: 'ok', RECHAZADA: 'bad', REVISION: 'bad', PAGO_INCIERTO: 'bad',
 };
 let timerPagos = null;
 
 async function cargarPagos() {
   const r = await api('/api/pagos');
   const w = r.worker;
-  $('#p-estado').innerHTML = `<span class="tag ${r.activo ? 'ok' : 'warn'}">${r.activo ? 'PAGO AUTOMÁTICO ENCENDIDO' : 'PAGO AUTOMÁTICO APAGADO'}</span> ${w.procesando ? '<span class="tag info">PAGANDO…</span>' : ''}`;
+  $('#p-estado').innerHTML = `<span class="tag ${r.activo ? 'ok' : 'warn'}">${r.activo ? 'PAGO AUTOMÁTICO ENCENDIDO' : 'PAGO AUTOMÁTICO APAGADO'}</span> ${w.procesando ? '<span class="tag info">PAGANDO...</span>' : ''}`;
   $('#p-coe').hidden = !w.coe?.esperando;
   $('#p-lista').innerHTML = r.ordenes.length
     ? `<div class="table-wrap"><table><thead><tr><th>#</th><th>Estado</th><th>Beneficiario</th><th>Cuenta</th><th style="text-align:right">Monto</th><th>Concepto</th><th>Solicitó</th><th></th></tr></thead><tbody>${r.ordenes
@@ -396,8 +396,8 @@ async function cargarPagos() {
           const odoo = o.beneficiario?.consultado ? (o.beneficiario.nombres.length ? `<div class="muted small">${esc(o.beneficiario.nombres[0])}</div>` : '<div class="small negv">No está en Odoo</div>') : '';
           const acciones = [
             o.estado === 'POR_APROBAR' ? `<button class="btn sm primary" data-pa="aprobar" data-id="${o.id}">Aprobar</button>` : '',
-            ['POR_APROBAR', 'APROBADA', 'REVISION'].includes(o.estado) ? `<button class="btn sm danger" data-pa="rechazar" data-id="${o.id}">Rechazar</button>` : '',
-            o.estado === 'REVISION' ? `<button class="btn sm" data-pa="reintentar" data-id="${o.id}">Reintentar</button><button class="btn sm" data-pa="pagada" data-id="${o.id}">Ya se pagó</button>` : '',
+            ['POR_APROBAR', 'APROBADA', 'REVISION', 'PAGO_INCIERTO'].includes(o.estado) ? `<button class="btn sm danger" data-pa="rechazar" data-id="${o.id}">Rechazar</button>` : '',
+            ['REVISION', 'PAGO_INCIERTO'].includes(o.estado) ? `<button class="btn sm" data-pa="reintentar" data-id="${o.id}">Reintentar</button><button class="btn sm" data-pa="pagada" data-id="${o.id}">Ya se pagó</button>` : '',
             o.comprobante ? `<a class="btn sm" target="_blank" href="/api/pagos/${o.id}/comprobante">🧾</a>` : '',
           ].join(' ');
           return `<tr><td>${o.numero}</td><td><span class="tag ${ESTADO_PAGO[o.estado] || ''}">${esc(o.estado)}</span>${o.error ? `<div class="small negv" style="white-space:normal;max-width:220px">${esc(o.error)}</div>` : ''}</td>
@@ -438,7 +438,7 @@ function initPagos() {
     conCarga(e.currentTarget, async () => {
       await api('/api/pagos/coe', json('POST', { clave: $('#p-coe-clave').value }));
       $('#p-coe-clave').value = '';
-      toast('🔐 Clave enviada. Procesando el pago…');
+      toast('🔐 Clave enviada. Procesando el pago...');
       await cargarPagos();
     }),
   );
@@ -475,10 +475,11 @@ async function cargarAjustes() {
   $('#odoo-secret').placeholder = s.odoo.secretGuardado ? 'Guardada — deja vacío para mantenerla' : '';
   $('#odoo-secret-hint').textContent = s.odoo.secretGuardado ? `🔒 Clave guardada (${s.odoo.secretPista})` : '';
   $('#tg-token').value = '';
-  $('#tg-token').placeholder = s.telegram.tokenGuardado ? 'Guardado — deja vacío para mantenerlo' : '123456:ABC…';
+  $('#tg-token').placeholder = s.telegram.tokenGuardado ? 'Guardado — deja vacío para mantenerlo' : '123456:ABC...';
   $('#tg-token-hint').textContent = s.telegram.tokenGuardado ? `🔒 Token guardado (${s.telegram.tokenPista})` : '';
   $('#tg-admins').value = (s.telegram.adminChatIds || []).join(', ');
   $('#tg-cobranza').value = s.telegram.cobranzaChatId || '';
+  $('#tg-shadi').value = s.telegram.shadiChatId || '';
   $('#tg-enabled').checked = Boolean(s.telegram.enabled);
   $('#r-etiqueta').value = s.reglas.etiquetaComision;
   $('#r-modo').value = s.reglas.modoEtiqueta;
@@ -500,6 +501,11 @@ async function cargarAjustes() {
   $('#a-hora').value = au.hora || '07:00';
   $('#a-telegram').checked = au.enviarTelegram !== false;
   $('#a-odoo').checked = Boolean(au.subirOdoo);
+  $('#a-saldos').checked = Boolean(au.saldosActivo);
+  $('#a-saldos-horas').value = (au.saldosHoras || ['08:00', '13:00']).join(', ');
+  $('#a-resumen').checked = Boolean(au.resumenActivo);
+  $('#a-resumen-hora').value = au.resumenHora || '18:00';
+  $('#a-tasa').value = Number(s.empresa?.tasaBCVManual) || 0;
   pintarCuentas();
 }
 
@@ -528,7 +534,7 @@ function pintarCuentas() {
         <div class="grid form">
           <label class="field"><span>Banco</span><select data-k="banco">${bancos.map((b) => `<option value="${b.codigo}" ${b.codigo === c.banco ? 'selected' : ''}>${b.codigo} · ${esc(b.nombre)}</option>`).join('')}</select></label>
           <label class="field"><span>Alias (nombre del archivo)</span><input data-k="alias" value="${esc(c.alias)}" /></label>
-          <label class="field"><span>Número de cuenta</span><input data-k="numero" value="${esc(c.numero)}" placeholder="0134-…" /></label>
+          <label class="field"><span>Número de cuenta</span><input data-k="numero" value="${esc(c.numero)}" placeholder="0134-..." /></label>
           <label class="field"><span>Moneda</span><select data-k="moneda">${['VES', 'USD', 'EUR'].map((m) => `<option ${m === c.moneda ? 'selected' : ''}>${m}</option>`).join('')}</select></label>
           <label class="field span2"><span>Diario de banco en Odoo</span>
             <div class="row gap"><select data-k="diarioOdooId" class="grow">${opcionesDiario(c)}</select><button class="btn sm" data-diarios>↻ Cargar de Odoo</button></div>
@@ -641,6 +647,7 @@ function recogerAjustes() {
   s.telegram.token = $('#tg-token').value.trim();
   s.telegram.adminChatIds = $('#tg-admins').value.split(',').map((x) => x.trim()).filter(Boolean);
   s.telegram.cobranzaChatId = $('#tg-cobranza').value.trim();
+  s.telegram.shadiChatId = $('#tg-shadi').value.trim();
   s.telegram.enabled = $('#tg-enabled').checked;
   s.reglas.etiquetaComision = $('#r-etiqueta').value.trim() || 'COMISIÓN BANCARIA';
   s.reglas.modoEtiqueta = $('#r-modo').value;
@@ -657,7 +664,17 @@ function recogerAjustes() {
     chromePath: $('#pg-chrome').value.trim(),
     headless: $('#pg-headless').checked,
   };
-  s.automatizacion = { activa: $('#a-activa').checked, hora: $('#a-hora').value || '07:00', enviarTelegram: $('#a-telegram').checked, subirOdoo: $('#a-odoo').checked };
+  s.automatizacion = {
+    activa: $('#a-activa').checked,
+    hora: $('#a-hora').value || '07:00',
+    enviarTelegram: $('#a-telegram').checked,
+    subirOdoo: $('#a-odoo').checked,
+    saldosActivo: $('#a-saldos').checked,
+    saldosHoras: $('#a-saldos-horas').value.split(',').map((x) => x.trim()).filter((x) => /^\d{2}:\d{2}$/.test(x)),
+    resumenActivo: $('#a-resumen').checked,
+    resumenHora: $('#a-resumen-hora').value || '18:00',
+  };
+  s.empresa.tasaBCVManual = Number($('#a-tasa').value) || 0;
   return s;
 }
 
@@ -665,6 +682,20 @@ async function guardar() {
   state.ajustes = await api('/api/ajustes', json('PUT', recogerAjustes()));
   await cargarAjustes();
   toast('💾 Ajustes guardados y cifrados');
+}
+
+async function probarAviso(tipo, boton) {
+  const destino = $('#a-result');
+  await conCarga(boton, async () => {
+    try {
+      const r = await api(`/api/avisos/${tipo}`, json('POST', {}));
+      const enviados = (r.envios || []).filter((e) => e.ok).length;
+      destino.innerHTML = `<div class="alert ok">Enviado a ${enviados} chat(s).${r.dia ? ` Día ${fecha(r.dia)}.` : ''}</div>`;
+      toast('📨 Aviso enviado');
+    } catch (err) {
+      destino.innerHTML = `<div class="alert bad">${esc(err.message)}</div>`;
+    }
+  });
 }
 
 function initAjustes() {
@@ -675,6 +706,8 @@ function initAjustes() {
     }),
   );
   $('#btn-guardar').addEventListener('click', (e) => conCarga(e.currentTarget, guardar));
+  $('#a-probar-saldos').addEventListener('click', (e) => probarAviso('saldos', e.currentTarget));
+  $('#a-probar-resumen').addEventListener('click', (e) => probarAviso('resumen', e.currentTarget));
   $$('[data-conectar]').forEach((b) =>
     b.addEventListener('click', () => {
       const codigo = b.dataset.conectar;
@@ -704,7 +737,7 @@ function initAjustes() {
   $('#btn-probar-odoo').addEventListener('click', (e) =>
     conCarga(e.currentTarget, async () => {
       await guardar();
-      $('#odoo-result').innerHTML = '<div class="alert"><span class="spinner"></span> Conectando con Odoo…</div>';
+      $('#odoo-result').innerHTML = '<div class="alert"><span class="spinner"></span> Conectando con Odoo...</div>';
       try {
         const r = await api('/api/odoo/probar', json('POST'));
         state.diarios = r.diarios;
