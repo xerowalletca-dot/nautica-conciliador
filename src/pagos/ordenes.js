@@ -2,7 +2,6 @@
 //
 // Estados: POR_APROBAR → APROBADA → PROCESANDO → PAGADA
 //                     ↘ RECHAZADA          ↘ REVISION (falló: NO se reintenta solo, igual que en el bot)
-//                                          ↘ PAGO_INCIERTO (el débito pudo salir: NUNCA se reintenta solo)
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
